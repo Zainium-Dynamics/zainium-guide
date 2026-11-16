@@ -27,6 +27,7 @@ import (
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"github.com/Zainium-Dynamics/zainium-guide/assets"
+	"github.com/Zainium-Dynamics/zainium-guide/internal/openurl"
 )
 
 // App is the guide's state.
@@ -448,7 +449,13 @@ func (a *App) action(gtx layout.Context, b *Block) layout.Dimensions {
 	c := a.button(b)
 	if c.Clicked(gtx) {
 		a.openError = ""
-		if err := launch(b.Open.Argv); err != nil {
+		var err error
+		if len(b.Open.Argv) == 2 && b.Open.Argv[0] == "xdg-open" {
+			err = openurl.Open(b.Open.Argv[1])
+		} else {
+			err = launch(b.Open.Argv)
+		}
+		if err != nil {
 			a.openError = "Could not open " + b.Open.Label + ": " + err.Error()
 		}
 	}
