@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Zainium Guide
+Comment=How to use Zainium OS: apps, updates, commands and help
+Exec=zainium-guide
+Icon=tech.zainiumdynamics.Guide
+Terminal=false
+Categories=System;Documentation;
+Keywords=guide;help;manual;book;start;commands;zex;elevate;

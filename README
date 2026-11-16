@@ -1,0 +1,26 @@
+zainium-guide
+=============
+
+The Zainium Guide: how to use Zainium OS, as a small book that stays in
+Applications.
+
+Zainium OS works differently from other Linux systems (elevate instead of
+sudo, zex, a sealed base, no /usr at the root), so the guide walks a new
+user through it chapter by chapter: the desktop, apps and the Store, zex,
+updates and going back, elevate, where things are, settings and hardware,
+glibc programs, what to do when something goes wrong, and where to get
+help. Every command has a Copy button, and buttons open the apps the guide
+talks about.
+
+The text is in internal/guide/book.go. Keep every command in it true.
+
+Build
+-----
+
+    make
+    make install DESTDIR=<root>
+
+It is a Gio (Wayland) program, built with cgo against Zainium's musl base,
+like the Zainium installer.
+
+License: GPL-3.0

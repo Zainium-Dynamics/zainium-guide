@@ -1,0 +1,47 @@
+# Builds the Zainium Guide for Zainium OS (x86_64 musl, Wayland, cgo).
+#   make                          → build/zainium-guide
+#   make install DESTDIR=<root>   → the program, its desktop entry and icon under $(PREFIX)
+
+SYSHUB  ?= /overlayer/syshub
+PREFIX  ?= /overlayer/syshub
+MUSLDIR  = $(SYSHUB)/x86_64-zainium-linux-musl
+LOADER   = $(MUSLDIR)/lib/ld-musl-x86_64.so.1
+CC       = $(SYSHUB)/bin/gcc
+SPECS    = $(wildcard $(MUSLDIR)/lib/musl-gcc.specs)
+BUILD    = build
+GOFLAGS  = -trimpath
+
+.PHONY: all gui install clean
+
+all: gui
+
+$(BUILD)/pkg-config:
+	mkdir -p $(BUILD)
+	printf '#!/bin/sh\n\
+	if printf "%%s\n" "$$@" | grep -q -- "--cflags"; then\n\
+		exec $(SYSHUB)/bin/pkg-config "$$@"\n\
+	else\n\
+		exec $(SYSHUB)/bin/pkg-config "$$@" | sed \\\n\
+			-e "s/-lEGL/-l:libEGL.so.1/g" \\\n\
+			-e "s/-lxkbcommon/-l:libxkbcommon.so.0/g" \\\n\
+			-e "s/-lwayland-client/-l:libwayland-client.so.0/g" \\\n\
+			-e "s/-lwayland-cursor/-l:libwayland-cursor.so.0/g" \\\n\
+			-e "s/-lwayland-egl/-l:libwayland-egl.so.1/g"\n\
+	fi\n' > $@
+	chmod +x $@
+
+gui: $(BUILD)/pkg-config
+	PATH="$(abspath $(BUILD)):$(SYSHUB)/bin:$$PATH" \
+	CGO_ENABLED=1 CC="$(CC)" \
+	PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR=$(SYSHUB)/lib/pkgconfig:$(SYSHUB)/share/pkgconfig:/overlayer/zexlib/union/lib/pkgconfig:/overlayer/zexlib/union/share/pkgconfig \
+	CGO_CFLAGS="$(if $(SPECS),-specs=$(SPECS)) -I$(MUSLDIR)/include -I$(SYSHUB)/include -I/overlayer/zexlib/union/include" \
+	CGO_LDFLAGS="$(if $(SPECS),-specs=$(SPECS)) -L$(MUSLDIR)/lib -L$(SYSHUB)/lib -L/overlayer/zexlib/union/lib -Wl,--dynamic-linker=$(LOADER) -Wl,--allow-shlib-undefined -Wl,--rpath-link=$(SYSHUB)/lib:$(MUSLDIR)/lib:/overlayer/zexlib/union/lib" \
+	go build $(GOFLAGS) -tags nox11 -ldflags='-s -w -linkmode external' -o $(BUILD)/zainium-guide ./cmd/zainium-guide
+
+install: all
+	install -Dm755 $(BUILD)/zainium-guide $(DESTDIR)$(PREFIX)/bin/zainium-guide
+	install -Dm644 data/tech.zainiumdynamics.Guide.desktop $(DESTDIR)$(PREFIX)/share/applications/tech.zainiumdynamics.Guide.desktop
+	install -Dm644 data/tech.zainiumdynamics.Guide.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/tech.zainiumdynamics.Guide.svg
+
+clean:
+	rm -rf $(BUILD)
