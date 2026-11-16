@@ -5,9 +5,11 @@ package guide
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +20,7 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -26,20 +29,24 @@ import (
 	"github.com/Zainium-Dynamics/zainium-guide/assets"
 )
 
+// App is the guide's state.
 type App struct {
-	w    *app.Window
+	w    *app.Window // nil when rendering an image (cmd/guide-shot)
 	th   *material.Theme
+	c    Palette
+	dark bool
 	deco widget.Decorations
 	logo paint.ImageOp
 
-	chapter   int
+	Chapter   int
 	chapters  []widget.Clickable
 	sideList  widget.List
 	pageList  widget.List
 	prev      widget.Clickable
 	next      widget.Clickable
-	buttons   map[*Block]*widget.Clickable // copy and open buttons, per block
-	copied    *Block                       // the command copied last, for a short "Copied"
+	mode      widget.Clickable
+	buttons   map[*Block]*widget.Clickable
+	copied    *Block
 	copiedAt  time.Time
 	openError string
 }
@@ -48,6 +55,14 @@ var (
 	icClose    = mustIcon(icons.NavigationClose)
 	icMinimize = mustIcon(icons.ContentRemove)
 	icMaximize = mustIcon(icons.ImageCropSquare)
+	icCopy     = mustIcon(icons.ContentContentCopy)
+	icDone     = mustIcon(icons.ActionCheckCircle)
+	icOpen     = mustIcon(icons.ActionOpenInNew)
+	icTip      = mustIcon(icons.ActionLightbulbOutline)
+	icMoon     = mustIcon(icons.ImageBrightness3)
+	icSun      = mustIcon(icons.ImageBrightness7)
+	icPrev     = mustIcon(icons.NavigationChevronLeft)
+	icNext     = mustIcon(icons.NavigationChevronRight)
 )
 
 func mustIcon(data []byte) *widget.Icon {
@@ -66,13 +81,29 @@ func decodePNG(b []byte) paint.ImageOp {
 	return paint.NewImageOp(img)
 }
 
-// Run shows the guide until the window is closed.
-func Run(w *app.Window) error {
+// New makes the guide; dark picks the palette (Run follows the desktop's choice).
+func New(w *app.Window, dark bool) *App {
 	a := &App{w: w, th: newTheme(), buttons: map[*Block]*widget.Clickable{}}
+	a.setDark(dark)
 	a.logo = decodePNG(assets.LogoSmall)
 	a.chapters = make([]widget.Clickable, len(Book))
 	a.sideList.Axis = layout.Vertical
 	a.pageList.Axis = layout.Vertical
+	return a
+}
+
+func (a *App) setDark(dark bool) {
+	a.dark = dark
+	a.c = Light
+	if dark {
+		a.c = Dark
+	}
+	a.th.Palette = material.Palette{Bg: a.c.Bg, Fg: a.c.Text, ContrastBg: a.c.Accent, ContrastFg: a.c.OnAccent}
+}
+
+// Run shows the guide until the window is closed.
+func Run(w *app.Window) error {
+	a := New(w, systemIsDark())
 	var ops op.Ops
 	for {
 		switch e := w.Event().(type) {
@@ -82,9 +113,15 @@ func Run(w *app.Window) error {
 			a.deco.Maximized = e.Config.Mode == app.Maximized
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
-			a.layout(gtx)
+			a.Layout(gtx)
 			e.Frame(gtx.Ops)
 		}
+	}
+}
+
+func (a *App) invalidate() {
+	if a.w != nil {
+		a.w.Invalidate()
 	}
 }
 
@@ -98,27 +135,31 @@ func (a *App) button(b *Block) *widget.Clickable {
 }
 
 func (a *App) show(i int) {
-	if i < 0 || i >= len(Book) || i == a.chapter {
+	if i < 0 || i >= len(Book) || i == a.Chapter {
 		return
 	}
-	a.chapter = i
+	a.Chapter = i
 	a.pageList.Position = layout.Position{}
 	a.openError = ""
 }
 
-func (a *App) layout(gtx layout.Context) {
+// Layout draws the whole window.
+func (a *App) Layout(gtx layout.Context) {
 	for i := range a.chapters {
 		if a.chapters[i].Clicked(gtx) {
 			a.show(i)
 		}
 	}
 	if a.prev.Clicked(gtx) {
-		a.show(a.chapter - 1)
+		a.show(a.Chapter - 1)
 	}
 	if a.next.Clicked(gtx) {
-		a.show(a.chapter + 1)
+		a.show(a.Chapter + 1)
 	}
-	fill(gtx, colBg)
+	if a.mode.Clicked(gtx) {
+		a.setDark(!a.dark)
+	}
+	fill(gtx, a.c.Bg)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(a.titleBar),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -130,26 +171,33 @@ func (a *App) layout(gtx layout.Context) {
 	)
 }
 
-// titleBar draws the window's own decorations: COSMIC gives Gio none.
+// titleBar draws the window's own decorations (COSMIC gives Gio none) and the light/dark switch.
 func (a *App) titleBar(gtx layout.Context) layout.Dimensions {
-	if act := a.deco.Update(gtx); act != 0 {
+	if act := a.deco.Update(gtx); act != 0 && a.w != nil {
 		a.w.Perform(act)
 	}
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return background(gtx, colTitle, 0, func(gtx layout.Context) layout.Dimensions {
+	return background(gtx, a.c.Title, 0, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return a.deco.LayoutMove(gtx, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Inset{Top: 8, Bottom: 8, Left: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: 9, Bottom: 9, Left: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawImage(gtx, a.logo, 20) }),
-							hspace(8),
-							layout.Rigid(label(a.th, 13, "Zainium Guide", colText, font.SemiBold).Layout),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawImage(gtx, a.logo, 18) }),
+							hspace(9),
+							layout.Rigid(label(a.th, 13, "Zainium Guide", a.c.Text, font.SemiBold).Layout),
 						)
 					})
 				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				ic := icMoon
+				if a.dark {
+					ic = icSun
+				}
+				return a.iconButton(gtx, &a.mode, ic, a.c.Title)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.winButton(gtx, system.ActionMinimize, icMinimize) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.winButton(gtx, system.ActionMaximize, icMaximize) }),
@@ -158,69 +206,122 @@ func (a *App) titleBar(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-func (a *App) winButton(gtx layout.Context, act system.Action, ic *widget.Icon) layout.Dimensions {
-	c := a.deco.Clickable(act)
+func (a *App) iconButton(gtx layout.Context, c *widget.Clickable, ic *widget.Icon, bg0 color.NRGBA) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg := colTitle
+		bg := bg0
 		if c.Hovered() {
-			bg = colCardHov
-			if act == system.ActionClose {
-				bg = rgb(0xc42b1c)
-			}
+			bg = a.c.CardHov
 		}
 		return background(gtx, bg, 0, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 8, Bottom: 8, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				s := gtx.Dp(18)
-				gtx.Constraints = layout.Exact(image.Pt(s, s))
-				return ic.Layout(gtx, colText)
+			return layout.Inset{Top: 9, Bottom: 9, Left: 13, Right: 13}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return iconAt(gtx, ic, a.c.Text, 17)
 			})
 		})
 	})
 }
 
-// sidebar lists the chapters.
+func (a *App) winButton(gtx layout.Context, act system.Action, ic *widget.Icon) layout.Dimensions {
+	c := a.deco.Clickable(act)
+	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		bg, fg := a.c.Title, a.c.Text
+		if c.Hovered() {
+			bg = a.c.CardHov
+			if act == system.ActionClose {
+				bg, fg = a.c.Close, rgb(0xffffff)
+			}
+		}
+		return background(gtx, bg, 0, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 9, Bottom: 9, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return iconAt(gtx, ic, fg, 17)
+			})
+		})
+	})
+}
+
+// sidebar: the book's title, then the chapters with their numbers.
 func (a *App) sidebar(gtx layout.Context) layout.Dimensions {
-	w := gtx.Dp(270)
+	w := gtx.Dp(286)
 	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
-	fill(gtx, colSide)
-	return layout.UniformInset(10).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return material.List(a.th, &a.sideList).Layout(gtx, len(Book), func(gtx layout.Context, i int) layout.Dimensions {
-			c := &a.chapters[i]
-			return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					bg := colSide
-					switch {
-					case i == a.chapter:
-						bg = colSel
-					case c.Hovered():
-						bg = colCardHov
-					}
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return background(gtx, bg, 8, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = gtx.Constraints.Max.X
-						return layout.Inset{Top: 9, Bottom: 9, Left: 12, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	fill(gtx, a.c.Side)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 22, Bottom: 14, Left: 20, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(label(a.th, 20, "Zainium Guide", a.c.Text, font.Bold).Layout),
+					vspace(3),
+					layout.Rigid(label(a.th, 13, "Everything you need to start", a.c.Dim, font.Normal).Layout),
+				)
+			})
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 10, Right: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return material.List(a.th, &a.sideList).Layout(gtx, len(Book), a.chapterItem)
+			})
+		}),
+	)
+}
+
+func (a *App) chapterItem(gtx layout.Context, i int) layout.Dimensions {
+	c := &a.chapters[i]
+	sel := i == a.Chapter
+	return layout.Inset{Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			bg := a.c.Side
+			switch {
+			case sel:
+				bg = a.c.Sel
+			case c.Hovered():
+				bg = a.c.CardHov
+			}
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return background(gtx, bg, 10, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Inset{Top: 9, Bottom: 9, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.number(gtx, i+1, sel) }),
+						hspace(11),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(label(a.th, 14, Book[i].Title, colText, font.SemiBold).Layout),
-								vspace(2),
-								layout.Rigid(label(a.th, 12, Book[i].Short, colDim, font.Normal).Layout),
+								layout.Rigid(label(a.th, 14, Book[i].Title, a.c.Text, font.SemiBold).Layout),
+								vspace(1),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									l := label(a.th, 12, Book[i].Short, a.c.Dim, font.Normal)
+									l.MaxLines = 1
+									return l.Layout(gtx)
+								}),
 							)
-						})
-					})
+						}),
+					)
 				})
 			})
 		})
 	})
 }
 
-// page shows the current chapter.
+// number draws a chapter number in a small circle.
+func (a *App) number(gtx layout.Context, n int, sel bool) layout.Dimensions {
+	s := gtx.Dp(26)
+	bg, fg := a.c.Card, a.c.Dim
+	if sel {
+		bg, fg = a.c.Accent, a.c.OnAccent
+	}
+	paint.FillShape(gtx.Ops, bg, clip.Ellipse{Max: image.Pt(s, s)}.Op(gtx.Ops))
+	gtx.Constraints = layout.Exact(image.Pt(s, s))
+	return layout.Center.Layout(gtx, label(a.th, 12, strconv.Itoa(n), fg, font.Bold).Layout)
+}
+
+// page shows the current chapter, centered at a readable width.
 func (a *App) page(gtx layout.Context) layout.Dimensions {
-	ch := &Book[a.chapter]
+	ch := &Book[a.Chapter]
 	items := []layout.Widget{
 		func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 4}.Layout(gtx, label(a.th, 12, "CHAPTER "+itoa(a.chapter+1)+" OF "+itoa(len(Book)), colDim, font.Medium).Layout)
+			return layout.Inset{Bottom: 6}.Layout(gtx, label(a.th, 12, "CHAPTER "+strconv.Itoa(a.Chapter+1)+" OF "+strconv.Itoa(len(Book)), a.c.Accent, font.Bold).Layout)
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Bottom: 14}.Layout(gtx, label(a.th, 26, ch.Title, colText, font.Bold).Layout)
+			return label(a.th, 30, ch.Title, a.c.Text, font.Bold).Layout(gtx)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 4, Bottom: 22}.Layout(gtx, label(a.th, 16, ch.Short, a.c.Dim, font.Normal).Layout)
 		},
 	}
 	for i := range ch.Blocks {
@@ -229,14 +330,13 @@ func (a *App) page(gtx layout.Context) layout.Dimensions {
 	}
 	if a.openError != "" {
 		items = append(items, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 6}.Layout(gtx, label(a.th, 13, a.openError, rgb(0xff6b6b), font.Normal).Layout)
+			return layout.Inset{Top: 6}.Layout(gtx, label(a.th, 13, a.openError, a.c.Error, font.Normal).Layout)
 		})
 	}
 	items = append(items, a.pager)
-	return layout.Inset{Top: 22, Bottom: 10, Left: 34, Right: 26}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: 30, Bottom: 8, Left: 40, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return material.List(a.th, &a.pageList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
-			// keep lines readable on a wide screen
-			if m := gtx.Dp(760); gtx.Constraints.Max.X > m {
+			if m := gtx.Dp(720); gtx.Constraints.Max.X > m {
 				gtx.Constraints.Max.X = m
 			}
 			return items[i](gtx)
@@ -247,78 +347,103 @@ func (a *App) page(gtx layout.Context) layout.Dimensions {
 func (a *App) block(gtx layout.Context, b *Block) layout.Dimensions {
 	switch b.Kind {
 	case Heading:
-		return layout.Inset{Top: 14, Bottom: 6}.Layout(gtx, label(a.th, 18, b.Text, colText, font.SemiBold).Layout)
+		return layout.Inset{Top: 18, Bottom: 8}.Layout(gtx, label(a.th, 19, b.Text, a.c.Text, font.SemiBold).Layout)
 	case Tip:
-		return layout.Inset{Top: 6, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return background(gtx, colTip, 8, func(gtx layout.Context) layout.Dimensions {
-				return border(gtx, colTipEdge, 8, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.UniformInset(12).Layout(gtx, label(a.th, 14, "Tip: "+b.Text, colText, font.Normal).Layout)
-				})
-			})
-		})
+		return a.tip(gtx, b)
 	case Command:
 		return a.command(gtx, b)
 	case Action:
 		return a.action(gtx, b)
 	default:
-		return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			l := label(a.th, 15, b.Text, colText, font.Normal)
-			l.LineHeightScale = 1.35
+		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			l := label(a.th, 15, b.Text, a.c.Text, font.Normal)
+			l.LineHeightScale = 1.45
 			return l.Layout(gtx)
 		})
 	}
 }
 
-// command shows a command in a box with what it does and a Copy button.
-func (a *App) command(gtx layout.Context, b *Block) layout.Dimensions {
-	c := a.button(b)
-	if c.Clicked(gtx) {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(b.Text))})
-		a.copied, a.copiedAt = b, gtx.Now
-		a.w.Invalidate()
-	}
-	copyText := "Copy"
-	if a.copied == b && gtx.Now.Sub(a.copiedAt) < 2*time.Second {
-		copyText = "Copied"
-		gtx.Execute(op.InvalidateCmd{At: a.copiedAt.Add(2 * time.Second)})
-	}
-	return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+// tip: a green note with a light bulb.
+func (a *App) tip(gtx layout.Context, b *Block) layout.Dimensions {
+	return layout.Inset{Top: 4, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return background(gtx, colCard, 8, func(gtx layout.Context) layout.Dimensions {
-			return border(gtx, colBorder, 8, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-									l := label(a.th, 15, b.Text, colAccent, font.Normal)
-									l.Font.Typeface = mono
-									return l.Layout(gtx)
-								}),
-								vspace(3),
-								layout.Rigid(label(a.th, 13, b.Note, colDim, font.Normal).Layout),
-							)
-						}),
-						hspace(10),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							bt := material.Button(a.th, c, copyText)
-							bt.Background = colCardHov
-							bt.Color = colText
-							bt.TextSize = 13
-							bt.Inset = layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}
-							return bt.Layout(gtx)
-						}),
-					)
-				})
+		return background(gtx, a.c.TipBg, 10, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Inset{Top: 12, Bottom: 12, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return iconAt(gtx, icTip, a.c.TipEdge, 20) }),
+					hspace(10),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						l := label(a.th, 14, b.Text, a.c.Text, font.Normal)
+						l.LineHeightScale = 1.4
+						return l.Layout(gtx)
+					}),
+				)
 			})
 		})
 	})
 }
 
-// action is a button that opens an app or a page.
+// command: the command in a code line with a copy button, what it does underneath.
+func (a *App) command(gtx layout.Context, b *Block) layout.Dimensions {
+	c := a.button(b)
+	if c.Clicked(gtx) {
+		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(b.Text))})
+		a.copied, a.copiedAt = b, gtx.Now
+		a.invalidate()
+	}
+	done := a.copied == b && gtx.Now.Sub(a.copiedAt) < 2*time.Second
+	if done {
+		gtx.Execute(op.InvalidateCmd{At: a.copiedAt.Add(2 * time.Second)})
+	}
+	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return background(gtx, a.c.Code, 8, func(gtx layout.Context) layout.Dimensions {
+					return border(gtx, a.c.Border, 8, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min.X = gtx.Constraints.Max.X
+						return layout.Inset{Top: 4, Bottom: 4, Left: 14, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+									prefix := "$ "
+									if !strings.ContainsAny(b.Text, " /") || strings.HasPrefix(b.Text, "/") || strings.HasPrefix(b.Text, "Super") || strings.Contains(b.Text, "=") {
+										prefix = "" // keys, paths and boot options are not shell commands
+									}
+									l := label(a.th, 15, prefix+b.Text, a.c.CodeText, font.Normal)
+									l.Font.Typeface = mono
+									return l.Layout(gtx)
+								}),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									ic, col := icCopy, a.c.Dim
+									if done {
+										ic, col = icDone, a.c.TipEdge
+									}
+									return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+										bg := a.c.Code
+										if c.Hovered() {
+											bg = a.c.CardHov
+										}
+										return background(gtx, bg, 6, func(gtx layout.Context) layout.Dimensions {
+											return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+												return iconAt(gtx, ic, col, 18)
+											})
+										})
+									})
+								}),
+							)
+						})
+					})
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 5, Left: 4}.Layout(gtx, label(a.th, 13, b.Note, a.c.Dim, font.Normal).Layout)
+			}),
+		)
+	})
+}
+
+// action: a rounded button that opens an app or a page.
 func (a *App) action(gtx layout.Context, b *Block) layout.Dimensions {
 	c := a.button(b)
 	if c.Clicked(gtx) {
@@ -327,39 +452,74 @@ func (a *App) action(gtx layout.Context, b *Block) layout.Dimensions {
 			a.openError = "Could not open " + b.Open.Label + ": " + err.Error()
 		}
 	}
-	return layout.Inset{Top: 2, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bt := material.Button(a.th, c, b.Open.Label)
-		bt.TextSize = 14
-		bt.Inset = layout.Inset{Top: 9, Bottom: 9, Left: 16, Right: 16}
-		return bt.Layout(gtx)
+	return layout.Inset{Top: 2, Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			bg := a.c.Accent
+			if c.Hovered() {
+				bg = blend(a.c.Accent, a.c.Text, 0.15)
+			}
+			return background(gtx, bg, 20, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 9, Bottom: 9, Left: 18, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(label(a.th, 14, b.Open.Label, a.c.OnAccent, font.SemiBold).Layout),
+						hspace(8),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return iconAt(gtx, icOpen, a.c.OnAccent, 16) }),
+					)
+				})
+			})
+		})
 	})
 }
 
-// pager goes to the chapter before or after.
+// pager: the chapter before and after.
 func (a *App) pager(gtx layout.Context) layout.Dimensions {
-	return layout.Inset{Top: 24, Bottom: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: 30, Bottom: 20}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if a.chapter == 0 {
+				if a.Chapter == 0 {
 					return layout.Dimensions{}
 				}
-				bt := material.Button(a.th, &a.prev, "‹  "+Book[a.chapter-1].Title)
-				bt.Background = colCard
-				bt.Color = colText
-				bt.TextSize = 13
-				return bt.Layout(gtx)
+				return a.pageButton(gtx, &a.prev, "Previous", Book[a.Chapter-1].Title, icPrev, true)
 			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{} }),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: gtx.Constraints.Min} }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if a.chapter == len(Book)-1 {
+				if a.Chapter == len(Book)-1 {
 					return layout.Dimensions{}
 				}
-				bt := material.Button(a.th, &a.next, Book[a.chapter+1].Title+"  ›")
-				bt.TextSize = 13
-				return bt.Layout(gtx)
+				return a.pageButton(gtx, &a.next, "Next", Book[a.Chapter+1].Title, icNext, false)
 			}),
 		)
+	})
+}
+
+func (a *App) pageButton(gtx layout.Context, c *widget.Clickable, small, title string, ic *widget.Icon, left bool) layout.Dimensions {
+	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		bg := a.c.Card
+		if c.Hovered() {
+			bg = a.c.CardHov
+		}
+		return background(gtx, bg, 10, func(gtx layout.Context) layout.Dimensions {
+			return border(gtx, a.c.Border, 10, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Top: 10, Bottom: 10, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					align := layout.Start
+					if !left {
+						align = layout.End
+					}
+					text := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical, Alignment: align}.Layout(gtx,
+							layout.Rigid(label(a.th, 11, strings.ToUpper(small), a.c.Dim, font.Bold).Layout),
+							layout.Rigid(label(a.th, 14, title, a.c.Text, font.SemiBold).Layout),
+						)
+					})
+					arrow := layout.Rigid(func(gtx layout.Context) layout.Dimensions { return iconAt(gtx, ic, a.c.Accent, 22) })
+					if left {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx, arrow, hspace(8), text)
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, text, hspace(8), arrow)
+				})
+			})
+		})
 	})
 }
 
@@ -372,15 +532,4 @@ func launch(argv []string) error {
 	}
 	go cmd.Wait()
 	return nil
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }

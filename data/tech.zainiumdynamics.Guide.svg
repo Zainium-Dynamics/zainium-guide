@@ -1,7 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <!-- Zainium Installer icon — simple drive + arrow -->
-  <rect x="16" y="36" width="96" height="64" rx="10" fill="#1a1b26" stroke="#7aa2f7" stroke-width="4"/>
-  <rect x="28" y="52" width="72" height="8" rx="2" fill="#7aa2f7" opacity="0.5"/>
-  <rect x="28" y="68" width="48" height="8" rx="2" fill="#9ece6a" opacity="0.7"/>
-  <path d="M64 20 L64 48 M52 36 L64 48 L76 36" stroke="#bb9af7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a6fb0"/>
+      <stop offset="1" stop-color="#123a63"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dde8f3"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)"/>
+  <!-- open book -->
+  <path d="M64 40 C54 33 40 31 26 33 V88 C40 86 54 88 64 95 Z" fill="url(#page)"/>
+  <path d="M64 40 C74 33 88 31 102 33 V88 C88 86 74 88 64 95 Z" fill="url(#page)"/>
+  <path d="M64 40 V95" stroke="#5ab0f6" stroke-width="3" stroke-linecap="round"/>
+  <!-- text lines -->
+  <g stroke="#9cb8d3" stroke-width="3" stroke-linecap="round">
+    <path d="M34 47 C42 46 50 47 56 50"/>
+    <path d="M34 57 C42 56 50 57 56 60"/>
+    <path d="M34 67 C42 66 50 67 56 70"/>
+    <path d="M72 50 C78 47 86 46 94 47"/>
+    <path d="M72 60 C78 57 86 56 94 57"/>
+  </g>
+  <!-- a small terminal prompt on the right page: commands inside -->
+  <path d="M73 69 L79 73 L73 77" fill="none" stroke="#2a6fb0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M83 77 H92" stroke="#2a6fb0" stroke-width="3" stroke-linecap="round"/>
 </svg>

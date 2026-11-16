@@ -11,7 +11,7 @@ SPECS    = $(wildcard $(MUSLDIR)/lib/musl-gcc.specs)
 BUILD    = build
 GOFLAGS  = -trimpath
 
-.PHONY: all gui install clean
+.PHONY: all gui shot install clean
 
 all: gui
 
@@ -37,6 +37,15 @@ gui: $(BUILD)/pkg-config
 	CGO_CFLAGS="$(if $(SPECS),-specs=$(SPECS)) -I$(MUSLDIR)/include -I$(SYSHUB)/include -I/overlayer/zexlib/union/include" \
 	CGO_LDFLAGS="$(if $(SPECS),-specs=$(SPECS)) -L$(MUSLDIR)/lib -L$(SYSHUB)/lib -L/overlayer/zexlib/union/lib -Wl,--dynamic-linker=$(LOADER) -Wl,--allow-shlib-undefined -Wl,--rpath-link=$(SYSHUB)/lib:$(MUSLDIR)/lib:/overlayer/zexlib/union/lib" \
 	go build $(GOFLAGS) -tags nox11 -ldflags='-s -w -linkmode external' -o $(BUILD)/zainium-guide ./cmd/zainium-guide
+
+# renders chapters to PNG without a window, to check the design (not installed)
+shot: $(BUILD)/pkg-config
+	PATH="$(abspath $(BUILD)):$(SYSHUB)/bin:$$PATH" \
+	CGO_ENABLED=1 CC="$(CC)" \
+	PKG_CONFIG_PATH= PKG_CONFIG_LIBDIR=$(SYSHUB)/lib/pkgconfig:$(SYSHUB)/share/pkgconfig:/overlayer/zexlib/union/lib/pkgconfig:/overlayer/zexlib/union/share/pkgconfig \
+	CGO_CFLAGS="$(if $(SPECS),-specs=$(SPECS)) -I$(MUSLDIR)/include -I$(SYSHUB)/include -I/overlayer/zexlib/union/include" \
+	CGO_LDFLAGS="$(if $(SPECS),-specs=$(SPECS)) -L$(MUSLDIR)/lib -L$(SYSHUB)/lib -L/overlayer/zexlib/union/lib -Wl,--dynamic-linker=$(LOADER) -Wl,--allow-shlib-undefined -Wl,--rpath-link=$(SYSHUB)/lib:$(MUSLDIR)/lib:/overlayer/zexlib/union/lib" \
+	go build $(GOFLAGS) -tags nox11 -ldflags='-s -w -linkmode external' -o $(BUILD)/guide-shot ./cmd/guide-shot
 
 install: all
 	install -Dm755 $(BUILD)/zainium-guide $(DESTDIR)$(PREFIX)/bin/zainium-guide
