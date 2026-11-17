@@ -7,3 +7,4 @@ Icon=tech.zainiumdynamics.Guide
 Terminal=false
 Categories=System;Documentation;
 Keywords=guide;help;manual;book;start;commands;zex;elevate;
+StartupWMClass=tech.zainiumdynamics.Guide

@@ -51,6 +51,7 @@ install: all
 	install -Dm755 $(BUILD)/zainium-guide $(DESTDIR)$(PREFIX)/bin/zainium-guide
 	install -Dm644 data/tech.zainiumdynamics.Guide.desktop $(DESTDIR)$(PREFIX)/share/applications/tech.zainiumdynamics.Guide.desktop
 	install -Dm644 data/tech.zainiumdynamics.Guide.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/tech.zainiumdynamics.Guide.svg
+	install -Dm644 data/tech.zainiumdynamics.Guide.metainfo.xml $(DESTDIR)$(PREFIX)/share/metainfo/tech.zainiumdynamics.Guide.metainfo.xml
 
 clean:
 	rm -rf $(BUILD)

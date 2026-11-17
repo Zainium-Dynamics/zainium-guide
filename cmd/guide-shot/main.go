@@ -30,7 +30,7 @@ func main() {
 	}
 	defer win.Release()
 	for _, dark := range []bool{true, false} {
-		for _, ch := range []int{0, 3, 9} {
+		for _, ch := range []int{0, 3, 4, 7, 9} {
 			a := guide.New(nil, dark)
 			a.Chapter = ch
 			var ops op.Ops
