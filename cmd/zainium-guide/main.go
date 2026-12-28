@@ -42,7 +42,7 @@ func main() {
 			app.Title("Zainium Guide"),
 			app.Size(unit.Dp(1100), unit.Dp(740)),
 			app.MinSize(unit.Dp(760), unit.Dp(520)),
-			app.Decorated(false), // the guide draws its own title bar
+			app.Decorated(true), // let COSMIC decorate the window, like its own apps (one title bar, not two)
 		)
 		if err := guide.Run(w); err != nil {
 			log.Fatal(err)

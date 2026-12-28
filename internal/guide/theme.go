@@ -56,6 +56,15 @@ var Light = Palette{
 	Close: rgb(0xc42b1c), Error: rgb(0xc62828),
 }
 
+// Make the large surfaces slightly see-through, so COSMIC's frosted glass shows behind the window.
+// Text, cards and command boxes stay opaque, so nothing is harder to read.
+func init() {
+	for _, p := range []*Palette{&Dark, &Light} {
+		p.Bg.A = 0xe6
+		p.Side.A = 0xe6
+	}
+}
+
 // systemIsDark reads COSMIC's choice; without it the guide is dark, like the default desktop.
 func systemIsDark() bool {
 	dir := os.Getenv("XDG_CONFIG_HOME")

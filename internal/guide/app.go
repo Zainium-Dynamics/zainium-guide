@@ -17,7 +17,6 @@ import (
 	"gioui.org/app"
 	"gioui.org/font"
 	"gioui.org/io/clipboard"
-	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -36,7 +35,6 @@ type App struct {
 	th   *material.Theme
 	c    Palette
 	dark bool
-	deco widget.Decorations
 	logo paint.ImageOp
 
 	Chapter   int
@@ -53,17 +51,14 @@ type App struct {
 }
 
 var (
-	icClose    = mustIcon(icons.NavigationClose)
-	icMinimize = mustIcon(icons.ContentRemove)
-	icMaximize = mustIcon(icons.ImageCropSquare)
-	icCopy     = mustIcon(icons.ContentContentCopy)
-	icDone     = mustIcon(icons.ActionCheckCircle)
-	icOpen     = mustIcon(icons.ActionOpenInNew)
-	icTip      = mustIcon(icons.ActionLightbulbOutline)
-	icMoon     = mustIcon(icons.ImageBrightness3)
-	icSun      = mustIcon(icons.ImageBrightness7)
-	icPrev     = mustIcon(icons.NavigationChevronLeft)
-	icNext     = mustIcon(icons.NavigationChevronRight)
+	icCopy = mustIcon(icons.ContentContentCopy)
+	icDone = mustIcon(icons.ActionCheckCircle)
+	icOpen = mustIcon(icons.ActionOpenInNew)
+	icTip  = mustIcon(icons.ActionLightbulbOutline)
+	icMoon = mustIcon(icons.ImageBrightness3)
+	icSun  = mustIcon(icons.ImageBrightness7)
+	icPrev = mustIcon(icons.NavigationChevronLeft)
+	icNext = mustIcon(icons.NavigationChevronRight)
 )
 
 func mustIcon(data []byte) *widget.Icon {
@@ -110,8 +105,6 @@ func Run(w *app.Window) error {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
-		case app.ConfigEvent:
-			a.deco.Maximized = e.Config.Mode == app.Maximized
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			a.Layout(gtx)
@@ -161,50 +154,10 @@ func (a *App) Layout(gtx layout.Context) {
 		a.setDark(!a.dark)
 	}
 	fill(gtx, a.c.Bg)
-	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(a.titleBar),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(a.sidebar),
-				layout.Flexed(1, a.page),
-			)
-		}),
+	layout.Flex{}.Layout(gtx,
+		layout.Rigid(a.sidebar),
+		layout.Flexed(1, a.page),
 	)
-}
-
-// titleBar draws the window's own decorations (COSMIC gives Gio none) and the light/dark switch.
-func (a *App) titleBar(gtx layout.Context) layout.Dimensions {
-	if act := a.deco.Update(gtx); act != 0 && a.w != nil {
-		a.w.Perform(act)
-	}
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return background(gtx, a.c.Title, 0, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return a.deco.LayoutMove(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Inset{Top: 9, Bottom: 9, Left: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawImage(gtx, a.logo, 18) }),
-							hspace(9),
-							layout.Rigid(label(a.th, 13, "Zainium Guide", a.c.Text, font.SemiBold).Layout),
-						)
-					})
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				ic := icMoon
-				if a.dark {
-					ic = icSun
-				}
-				return a.iconButton(gtx, &a.mode, ic, a.c.Title)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.winButton(gtx, system.ActionMinimize, icMinimize) }),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.winButton(gtx, system.ActionMaximize, icMaximize) }),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.winButton(gtx, system.ActionClose, icClose) }),
-		)
-	})
 }
 
 func (a *App) iconButton(gtx layout.Context, c *widget.Clickable, ic *widget.Icon, bg0 color.NRGBA) layout.Dimensions {
@@ -221,24 +174,6 @@ func (a *App) iconButton(gtx layout.Context, c *widget.Clickable, ic *widget.Ico
 	})
 }
 
-func (a *App) winButton(gtx layout.Context, act system.Action, ic *widget.Icon) layout.Dimensions {
-	c := a.deco.Clickable(act)
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bg, fg := a.c.Title, a.c.Text
-		if c.Hovered() {
-			bg = a.c.CardHov
-			if act == system.ActionClose {
-				bg, fg = a.c.Close, rgb(0xffffff)
-			}
-		}
-		return background(gtx, bg, 0, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 9, Bottom: 9, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return iconAt(gtx, ic, fg, 17)
-			})
-		})
-	})
-}
-
 // sidebar: the book's title, then the chapters with their numbers.
 func (a *App) sidebar(gtx layout.Context) layout.Dimensions {
 	w := gtx.Dp(286)
@@ -246,11 +181,24 @@ func (a *App) sidebar(gtx layout.Context) layout.Dimensions {
 	fill(gtx, a.c.Side)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 22, Bottom: 14, Left: 20, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-					layout.Rigid(label(a.th, 20, "Zainium Guide", a.c.Text, font.Bold).Layout),
-					vspace(3),
-					layout.Rigid(label(a.th, 13, "Everything you need to start", a.c.Dim, font.Normal).Layout),
+			return layout.Inset{Top: 18, Bottom: 14, Left: 18, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return drawImage(gtx, a.logo, 22) }),
+					hspace(10),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(label(a.th, 19, "Zainium Guide", a.c.Text, font.Bold).Layout),
+							vspace(2),
+							layout.Rigid(label(a.th, 12, "Everything you need to start", a.c.Dim, font.Normal).Layout),
+						)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						ic := icMoon
+						if a.dark {
+							ic = icSun
+						}
+						return a.iconButton(gtx, &a.mode, ic, a.c.Side)
+					}),
 				)
 			})
 		}),
@@ -368,7 +316,7 @@ func (a *App) block(gtx layout.Context, b *Block) layout.Dimensions {
 func (a *App) tip(gtx layout.Context, b *Block) layout.Dimensions {
 	return layout.Inset{Top: 4, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return background(gtx, a.c.TipBg, 10, func(gtx layout.Context) layout.Dimensions {
+		return background(gtx, a.c.TipBg, 14, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Inset{Top: 12, Bottom: 12, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{}.Layout(gtx,
@@ -401,8 +349,8 @@ func (a *App) command(gtx layout.Context, b *Block) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				return background(gtx, a.c.Code, 8, func(gtx layout.Context) layout.Dimensions {
-					return border(gtx, a.c.Border, 8, func(gtx layout.Context) layout.Dimensions {
+				return background(gtx, a.c.Code, 10, func(gtx layout.Context) layout.Dimensions {
+					return border(gtx, a.c.Border, 10, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.X = gtx.Constraints.Max.X
 						return layout.Inset{Top: 4, Bottom: 4, Left: 14, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
