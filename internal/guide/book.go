@@ -141,6 +141,7 @@ var Book = []Chapter{
 		Short: "Running commands as administrator",
 		Blocks: []Block{
 			p("On other Linux systems you type sudo. On Zainium OS you type elevate. It asks for your own password, like sudo."),
+			p("sudo and su are not on the system, so typing either says \"command not found\". That is expected, not a fault: use elevate instead."),
 			cmd("elevate zex install htop", "An example: install a program as administrator"),
 			p("Even with elevate, the base of the system cannot be changed. A command like this is refused, on purpose:"),
 			cmd("elevate rm -rf /overlayer/syshub", "Refused: the base is protected, even for root"),
